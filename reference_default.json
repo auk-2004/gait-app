@@ -1,0 +1,34 @@
+{
+ "median": {
+  "step_amp": 0.38708673699045903,
+  "stride_freq": 0.9375,
+  "stride_cv": 0.15296412699538695,
+  "knee_rom": 37.47299912395313,
+  "knee_rom_asym": 14.414964556127757,
+  "knee_mean": 156.11094476885734,
+  "elbow_mean": 144.44358314204447,
+  "arm_swing": 0.33691085554428707,
+  "arm_swing_asym": 0.06806162546253869,
+  "trunk_lean_mean": 3.01284655588548,
+  "trunk_lean_std": 4.034807374625293,
+  "ankle_height_rom": 0.16328226668355394
+ },
+ "iqr": {
+  "step_amp": 0.03550313781508946,
+  "stride_freq": 0.1171875,
+  "stride_cv": 0.06224228467008405,
+  "knee_rom": 7.693902123627332,
+  "knee_rom_asym": 6.809607386294985,
+  "knee_mean": 3.7894478657479738,
+  "elbow_mean": 25.257503167626,
+  "arm_swing": 0.07986338200909321,
+  "arm_swing_asym": 0.0851633953650475,
+  "trunk_lean_mean": 3.4638088587901006,
+  "trunk_lean_std": 2.220700737039938,
+  "ankle_height_rom": 0.034706100054101297
+ },
+ "n_walks": 25,
+ "n_people": 6,
+ "created": "2026-11-13 13:39",
+ "name": "default"
+}

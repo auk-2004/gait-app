@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gait Check</title>
+<meta name="theme-color" content="#0f766e">
+<meta name="description" content="Research prototype: gait screening from walking videos, processed entirely on this phone.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gait Check">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon-192.png" alt=""><div><h1>Gait Check</h1><p>Research prototype · runs on this phone</p></div></div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="record" aria-selected="true">How to record</button>
+  <button role="tab" data-tab="calibrate">Calibrate</button>
+  <button role="tab" data-tab="screen">Screen</button>
+  <button role="tab" data-tab="history">History</button>
+  <button role="tab" data-tab="about">About</button>
+</nav>
+
+<main>
+  <div id="status" class="status" hidden></div>
+
+  <!-- How to record -->
+  <section id="tab-record" class="tab">
+    <div class="card">
+      <h2>How to record a walk</h2>
+      <ol class="guide">
+        <li><b>Camera:</b> fixed (propped up or on a tripod), at about hip height, <b>side on</b> to the path, 3 to 4 m away.</li>
+        <li><b>Frame:</b> the <b>whole body, head to feet</b>, stays in view for the whole walk. Hold the phone sideways (landscape).</li>
+        <li><b>Path:</b> a straight, clear path of <b>at least 4 to 5 m</b> (6 to 8 steps) across the view.</li>
+        <li><b>Light:</b> good, even light; no bright window behind the person.</li>
+        <li><b>Clothing:</b> normal shoes; knees and elbows not hidden by long coats.</li>
+        <li><b>Walk:</b> normal, comfortable pace, arms free. One walk per clip.</li>
+        <li><b>Repeat:</b> <b>5 to 8 clips</b> per person, walking in both directions.</li>
+        <li><b>Same setup:</b> screen people with exactly the same camera position as the healthy reference for that setup.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2>Check one clip</h2>
+      <p class="hint">Before recording everyone, check that the body is found in your setup.</p>
+      <div class="pick">
+        <label class="btn">Record a clip<input type="file" accept="video/*" capture="environment" id="chk-cam" hidden></label>
+        <label class="btn ghost">Choose a clip<input type="file" accept="video/*,.npy" id="chk-file" hidden></label>
+      </div>
+      <div id="chk-out"></div>
+    </div>
+  </section>
+
+  <!-- Calibrate -->
+  <section id="tab-calibrate" class="tab" hidden>
+    <div class="card">
+      <h2>Calibrate a camera setup</h2>
+      <p class="hint">Record <b>at least 6 healthy people</b> exactly as you will record the people you screen. This becomes the reference for this setup. Do it once per setup (room and camera position).</p>
+      <label class="field">Name of this setup<input id="cal-name" placeholder="living_room" autocomplete="off"></label>
+      <label class="field">How many different healthy people?<input id="cal-people" type="number" min="1" value="6" inputmode="numeric"></label>
+      <div class="pick">
+        <label class="btn">Record a clip<input type="file" accept="video/*" capture="environment" id="cal-cam" hidden></label>
+        <label class="btn ghost">Choose clips<input type="file" accept="video/*,.npy" multiple id="cal-file" hidden></label>
+      </div>
+      <ul id="cal-list" class="clips"></ul>
+      <button id="cal-build" class="btn primary wide" disabled>Build reference</button>
+      <div id="cal-out"></div>
+    </div>
+    <div class="card">
+      <h2>Saved references</h2>
+      <ul id="ref-list" class="plain"></ul>
+    </div>
+  </section>
+
+  <!-- Screen -->
+  <section id="tab-screen" class="tab" hidden>
+    <div class="card">
+      <h2>Screen a person</h2>
+      <label class="field">Healthy reference (camera setup)<select id="scr-ref"></select></label>
+      <label class="field">Person code (optional; saves the visit; use a code, not a name)<input id="scr-code" placeholder="P001" autocomplete="off"></label>
+      <p class="hint">Add <b>5 to 8 clips</b> of the person, recorded the same way as the reference.</p>
+      <div class="pick">
+        <label class="btn">Record a clip<input type="file" accept="video/*" capture="environment" id="scr-cam" hidden></label>
+        <label class="btn ghost">Choose clips<input type="file" accept="video/*,.npy" multiple id="scr-file" hidden></label>
+      </div>
+      <ul id="scr-list" class="clips"></ul>
+      <button id="scr-run" class="btn primary wide" disabled>Analyze</button>
+    </div>
+    <div id="result"></div>
+  </section>
+
+  <!-- History -->
+  <section id="tab-history" class="tab" hidden>
+    <div class="card">
+      <h2>History</h2>
+      <label class="field">Person code<select id="his-code"></select></label>
+      <div id="his-out"></div>
+    </div>
+  </section>
+
+  <!-- About -->
+  <section id="tab-about" class="tab" hidden>
+    <div class="card" id="about-model"></div>
+    <div class="card">
+      <h2>Your data</h2>
+      <p class="hint">References and history are stored only in this phone's browser. Clearing the browser's site data deletes them, so make a backup now and then.</p>
+      <div class="pick">
+        <button id="bk-export" class="btn ghost">Download backup</button>
+        <label class="btn ghost">Restore backup<input type="file" accept=".json,application/json" id="bk-import" hidden></label>
+        <button id="bk-clear" class="btn danger">Delete all data</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">Research prototype built on small public datasets. Not a medical device and cannot diagnose Parkinson's disease. If you have concerns about your movement, see a clinician.</footer>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
