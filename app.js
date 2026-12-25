@@ -281,7 +281,7 @@ $("#bk-clear").onclick = () => { if (confirm("Delete all references and history 
 (async function start() {
   try {
     status("Loading the model...");
-    const [m, r] = await Promise.all([fetch("models/model.json").then((x) => x.json()), fetch("models/reference_default.json").then((x) => x.json())]);
+    const [m, r] = await Promise.all([fetch("model.json").then((x) => x.json()), fetch("reference_default.json").then((x) => x.json())]);
     MODEL = new G.Model(m); DEFAULT_REF = r;
     renderRefs(); renderAbout(); status("");
   } catch (e) { status("Could not load the model files: " + e.message); }

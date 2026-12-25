@@ -2,13 +2,13 @@
 // MediaPipe Pose Landmarker (heavy), VIDEO mode, frames sampled at 30 fps, longest side at most 1280 px,
 // world landmarks as [x, -y, -z], missing frames filled with the previous pose, detection rate counted
 // from the first detection on.
-import { FilesetResolver, PoseLandmarker } from "../vendor/tasks-vision/vision_bundle.mjs";
+import { FilesetResolver, PoseLandmarker } from "./vision_bundle.mjs";
 import { FPS } from "./gait.js";
 
 export const MP_IDX = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
-const LOCAL_MODEL = new URL("../models/pose_landmarker_heavy.task", import.meta.url).href;
+const LOCAL_MODEL = new URL("./pose_landmarker_heavy.task", import.meta.url).href;
 const REMOTE_MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task";
-const WASM = new URL("../vendor/tasks-vision/wasm", import.meta.url).href;
+const WASM = new URL(".", import.meta.url).href.replace(/\/$/, "");     // wasm files sit next to this file
 const MAX_SIDE = 1280, MAX_SECONDS = 60;
 
 let landmarker = null, lastTs = 0;

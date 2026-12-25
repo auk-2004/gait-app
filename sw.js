@@ -1,9 +1,10 @@
 // Offline support: keeps the app, the model and the pose files on the phone after the first visit.
 // After changing any file of the app, raise VERSION so phones download the new files.
-const VERSION = "gaitcheck-v1.0";
-const CORE = ["./", "index.html", "css/app.css", "js/app.js", "js/gait.js", "js/store.js", "js/charts.js", "js/npy.js", "js/pose.js",
-  "models/model.json", "models/reference_default.json", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png",
-  "vendor/tasks-vision/vision_bundle.mjs", "vendor/tasks-vision/wasm/vision_wasm_internal.js", "vendor/tasks-vision/wasm/vision_wasm_internal.wasm"];
+const VERSION = "gaitcheck-v1.0-flat";
+// all files sit next to index.html (flat layout)
+const CORE = ["./", "index.html", "app.css", "app.js", "gait.js", "store.js", "charts.js", "npy.js", "pose.js",
+  "model.json", "reference_default.json", "manifest.webmanifest", "icon-192.png", "icon-512.png",
+  "vision_bundle.mjs", "vision_wasm_internal.js", "vision_wasm_internal.wasm"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
