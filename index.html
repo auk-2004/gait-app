@@ -66,7 +66,9 @@
         <label class="btn">Record a clip<input type="file" accept="video/*" capture="environment" id="cal-cam" hidden></label>
         <label class="btn ghost">Choose clips<input type="file" accept="video/*,.npy" multiple id="cal-file" hidden></label>
       </div>
+      <p class="small">Tip: recording with the phone's own camera app and then using <b>Choose clips</b> is the most reliable way; some phones close the browser while the camera is open. Clips you add are kept even if you leave the app.</p>
       <ul id="cal-list" class="clips"></ul>
+      <button id="cal-clear" class="btn small ghost">Remove all clips</button>
       <button id="cal-build" class="btn primary wide" disabled>Build reference</button>
       <div id="cal-out"></div>
     </div>
@@ -87,7 +89,9 @@
         <label class="btn">Record a clip<input type="file" accept="video/*" capture="environment" id="scr-cam" hidden></label>
         <label class="btn ghost">Choose clips<input type="file" accept="video/*,.npy" multiple id="scr-file" hidden></label>
       </div>
+      <p class="small">Tip: recording with the phone's own camera app and then using <b>Choose clips</b> is the most reliable way. Clips you add are kept even if you leave the app; keep the app open while clips are being processed.</p>
       <ul id="scr-list" class="clips"></ul>
+      <button id="scr-clear" class="btn small ghost">New person: remove all clips</button>
       <button id="scr-run" class="btn primary wide" disabled>Analyze</button>
     </div>
     <div id="result"></div>

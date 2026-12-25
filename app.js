@@ -3,8 +3,9 @@ import * as G from "./gait.js";
 import * as S from "./store.js";
 import * as Ch from "./charts.js";
 import { readNpy } from "./npy.js";
+import * as D from "./db.js";
 
-const APP_VERSION = "1.0";
+const APP_VERSION = "1.1";
 const CFG = { minDetect: 0.7, minSeconds: 2.0, windowS: 3.5, minWalks: 18, minPeople: 6 };
 const $ = (s) => document.querySelector(s);
 const stamp = () => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
@@ -67,33 +68,71 @@ async function loadClip(file) {
   return clip;
 }
 
-// a list of clips with a processing queue, used by the calibration and screening tabs
-function clipList(listEl, onChange) {
-  const items = []; let busy = Promise.resolve();
+// a list of clips with a processing queue, used by the calibration and screening tabs.
+// Every clip is saved to browser storage as soon as it is added, so the list survives leaving the app.
+let wakeLock = null, working = 0;
+async function keepAwake(on) {
+  working += on ? 1 : -1;
+  try {
+    if (working > 0 && !wakeLock && "wakeLock" in navigator) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); }
+    if (working <= 0 && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { /* not supported or not allowed */ }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && working > 0) { working -= 1; keepAwake(true); } });
+
+function clipList(listName, listEl, onChange) {
+  const items = []; let busy = Promise.resolve(), order = Date.now();
   function render() {
     listEl.innerHTML = items.map((it, i) => {
       const c = it.clip, cls = it.busy ? "busy" : !c ? "busy" : c.seq ? (c.warnings.length ? "warn" : "ok") : "bad";
-      const msg = it.busy ? "processing..." : !c ? "waiting..." : c.seq
+      const msg = it.busy ? "processing... keep the app open" : !c ? "waiting..." : c.seq
         ? `${c.quality.durationS.toFixed(1)} s, body found in ${Math.round(100 * c.quality.detectRate)}% of frames${c.warnings.length ? ". " + c.warnings.join(". ") : ""}`
         : c.problems.join(". ") + ". Skipped.";
       return `<li><span class="dot ${cls}"></span><span class="name">${esc(it.name)}<span class="msg">${esc(msg)}</span></span><button class="x" data-i="${i}" aria-label="remove">&times;</button></li>`;
     }).join("");
-    listEl.querySelectorAll(".x").forEach((b) => b.onclick = () => { items.splice(+b.dataset.i, 1); render(); onChange(); });
+    listEl.querySelectorAll(".x").forEach((b) => b.onclick = () => { const [it] = items.splice(+b.dataset.i, 1); it.removed = true; D.deleteClip(it.id); render(); });
     onChange();
+  }
+  function save(it, file) {
+    const c = it.clip;
+    return D.putClip({ id: it.id, list: listName, order: it.order, name: it.name, file: c ? null : file,
+      clip: c ? { name: c.name, quality: c.quality, problems: c.problems, warnings: c.warnings, seq: c.seq ? D.packSeq(c.seq) : null } : null });
+  }
+  function queue(it, file) {
+    busy = busy.then(async () => {
+      if (it.removed) return;
+      it.busy = true; render(); await keepAwake(true);
+      try { it.clip = await loadClip(file); } finally { it.busy = false; await keepAwake(false); }
+      if (!it.removed) { await save(it, null); render(); }
+    });
   }
   return {
     add(files) {
       for (const file of files) {
-        const it = { name: file.name || "recording", clip: null, busy: false };
+        const it = { id: `${listName}-${order}-${Math.random().toString(36).slice(2, 8)}`, order: order++, name: file.name || "recording", clip: null, busy: false };
         items.push(it);
-        busy = busy.then(async () => { it.busy = true; render(); it.clip = await loadClip(file); it.busy = false; render(); });
+        save(it, file);                                    // keep the video until it has been processed
+        queue(it, file);
       }
       render();
       return busy;
     },
+    async restore() {
+      for (const r of await D.listClips(listName)) {
+        const it = { id: r.id, order: r.order, name: r.name, clip: null, busy: false };
+        if (r.clip) {
+          const seq = r.clip.seq ? D.unpackSeq(r.clip.seq) : null;
+          it.clip = { ...r.clip, seq, windows: seq ? G.splitWindows(seq, CFG.windowS) : [] };
+          items.push(it);
+        } else if (r.file) { items.push(it); queue(it, r.file); }
+        else D.deleteClip(r.id);
+      }
+      render();
+    },
     good: () => items.filter((it) => it.clip && it.clip.seq).map((it) => it.clip),
     pending: () => items.some((it) => !it.clip),
-    clear() { items.length = 0; render(); },
+    count: () => items.length,
+    clear() { items.forEach((it) => (it.removed = true)); items.length = 0; D.clearList(listName); render(); },
   };
 }
 function bindPickers(prefix, list) {
@@ -131,7 +170,8 @@ async function checkClip(file) {
 for (const id of ["#chk-cam", "#chk-file"]) $(id).addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) checkClip(f).catch((x) => alert(x.message)); });
 
 // ------------------------------------------------------------------ tab: calibrate
-const calList = clipList($("#cal-list"), () => ($("#cal-build").disabled = calList && (calList.pending() || !calList.good().length)));
+const calList = clipList("cal", $("#cal-list"), () => ($("#cal-build").disabled = calList && (calList.pending() || !calList.good().length)));
+$("#cal-clear").onclick = () => { if (!calList.count() || confirm("Remove all clips from this list?")) calList.clear(); };
 bindPickers("cal", calList);
 
 function refQuality(ref, name) {
@@ -153,7 +193,7 @@ $("#cal-build").addEventListener("click", () => {
   const example = clips.map((c) => c.seq).sort((a, b) => b.length - a.length)[0];
   if (S.saveRef(name, ref, example)) {
     out.innerHTML = `<p class="note">Saved. ${refQuality(ref, name)}</p>`;
-    calList.clear(); renderRefs(name);
+    calList.clear(); renderRefs(name); saveForm();
   }
 });
 
@@ -169,7 +209,8 @@ function renderRefs(select) {
 const getRefByName = (n) => (n === "default" ? { ...DEFAULT_REF, example: null } : S.getRef(n));
 
 // ------------------------------------------------------------------ tab: screen
-const scrList = clipList($("#scr-list"), () => ($("#scr-run").disabled = scrList && (scrList.pending() || !scrList.good().length)));
+const scrList = clipList("scr", $("#scr-list"), () => ($("#scr-run").disabled = scrList && (scrList.pending() || !scrList.good().length)));
+$("#scr-clear").onclick = () => { if (!scrList.count() || confirm("Remove all clips of this person?")) { scrList.clear(); $("#result").innerHTML = ""; $("#scr-code").value = ""; saveForm(); } };
 bindPickers("scr", scrList);
 
 function plainSummary(a) {
@@ -275,7 +316,15 @@ $("#bk-import").addEventListener("change", async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   try { S.importAll(await f.text()); renderRefs(); alert("Backup restored."); } catch (x) { alert("Could not restore: " + x.message); }
 });
-$("#bk-clear").onclick = () => { if (confirm("Delete all references and history on this phone?")) { S.clearAll(); renderRefs(); alert("Deleted."); } };
+$("#bk-clear").onclick = () => { if (confirm("Delete all references, history and saved clips on this phone?")) { S.clearAll(); calList.clear(); scrList.clear(); D.clearAllClips(); renderRefs(); alert("Deleted."); } };
+
+// ------------------------------------------------------------------ remember the form fields
+const FORM = ["cal-name", "cal-people", "scr-code"];
+function saveForm() {
+  try { localStorage.setItem("pdgait.form.v1", JSON.stringify(Object.fromEntries([...FORM, "scr-ref"].map((id) => [id, $("#" + id).value])))); } catch (e) { /* ignore */ }
+}
+function loadForm() { try { const f = JSON.parse(localStorage.getItem("pdgait.form.v1") || "{}"); for (const id of FORM) if (f[id] != null) $("#" + id).value = f[id]; return f; } catch (e) { return {}; } }
+for (const id of [...FORM, "scr-ref"]) { $("#" + id).addEventListener("change", saveForm); $("#" + id).addEventListener("input", saveForm); }
 
 // ------------------------------------------------------------------ start
 (async function start() {
@@ -283,7 +332,9 @@ $("#bk-clear").onclick = () => { if (confirm("Delete all references and history 
     status("Loading the model...");
     const [m, r] = await Promise.all([fetch("model.json").then((x) => x.json()), fetch("reference_default.json").then((x) => x.json())]);
     MODEL = new G.Model(m); DEFAULT_REF = r;
-    renderRefs(); renderAbout(); status("");
+    const form = loadForm();
+    renderRefs(form["scr-ref"]); renderAbout(); status("");
+    await calList.restore(); await scrList.restore();        // clips added before the app was closed or reloaded
   } catch (e) { status("Could not load the model files: " + e.message); }
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
