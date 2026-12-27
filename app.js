@@ -5,7 +5,7 @@ import * as Ch from "./charts.js";
 import { readNpy } from "./npy.js";
 import * as D from "./db.js";
 
-const APP_VERSION = "1.2";
+const APP_VERSION = "1.3";
 const CFG = { minDetect: 0.7, minSeconds: 2.0, windowS: 3.5, minWalks: 18, minPeople: 6 };
 const $ = (s) => document.querySelector(s);
 const stamp = () => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
@@ -51,7 +51,11 @@ async function loadClip(file) {
         clip.problems.push(`stopped after ${r.durationS.toFixed(0)} s: the whole body (including both feet) was visible in only ${Math.round(100 * r.wholeBodyRate)}% of frames. ${advice}`);
         return clip;
       }
-      if (!r.pts || r.detectRate < CFG.minDetect || r.wholeBodyRate < CFG.minDetect) {
+      if (!r.pts) {
+        clip.problems.push(`a person was found in fewer than 11 frames, so there is no walk to analyse. ${advice}`);
+        return clip;
+      }
+      if (r.detectRate < CFG.minDetect || r.wholeBodyRate < CFG.minDetect) {
         const rate = Math.min(r.detectRate, r.wholeBodyRate);
         clip.problems.push(`the whole body (including both feet) was visible in only ${Math.round(100 * rate)}% of frames (need ${100 * CFG.minDetect}%). ${advice}`);
         return clip;
@@ -342,5 +346,12 @@ for (const id of [...FORM, "scr-ref"]) { $("#" + id).addEventListener("change", 
     renderRefs(form["scr-ref"]); renderAbout(); status("");
     await calList.restore(); await scrList.restore();        // clips added before the app was closed or reloaded
   } catch (e) { status("Could not load the model files: " + e.message); }
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  document.querySelector(".brand p").textContent = `Research prototype · runs on this phone · v${APP_VERSION}`;
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    // when a new version has been published, reload once so the new files are used straight away
+    let reloaded = false;
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register("sw.js").then((reg) => reg.update()).catch(() => {});
+  }
 })();
