@@ -57,7 +57,23 @@ function frameCanvas(v) {
   return c;
 }
 
-// Returns {pts (T x 12 x 3 metres) or null, detectRate, durationS}
+// Is the WHOLE body in view in this frame? MediaPipe still returns a full skeleton when only the head or
+// upper body is visible (it guesses the legs), so a detection alone is not enough. A frame counts as
+// "whole body" when all 12 joints used by the model lie inside the picture and the legs are clearly seen.
+const LEG_IDX = [23, 24, 25, 26, 27, 28];                 // hips, knees, ankles
+const EDGE = 0.02, MIN_LEG_VISIBILITY = 0.5;
+export function wholeBody(L) {
+  if (!L) return false;
+  const inside = MP_IDX.every((k) => L[k].x >= -EDGE && L[k].x <= 1 + EDGE && L[k].y >= -EDGE && L[k].y <= 1 + EDGE);
+  const vis = LEG_IDX.reduce((a, k) => a + (L[k].visibility ?? 1), 0) / LEG_IDX.length;
+  return inside && vis >= MIN_LEG_VISIBILITY;
+}
+
+// Early stop: after CHECK_S seconds, give up if the whole body was seen in less than EARLY_MIN of the frames,
+// instead of processing the rest of a clip that cannot be used.
+const CHECK_S = 3, EARLY_MIN = 0.3;
+
+// Returns {pts (T x 12 x 3 metres) or null, detectRate, wholeBodyRate, durationS, stoppedEarly}
 export async function videoToPose(file, progress = () => {}) {
   const lm = await getLandmarker(progress);
   const v = await loadVideo(file);
@@ -65,24 +81,31 @@ export async function videoToPose(file, progress = () => {}) {
     const dur = Math.min(await duration(v), MAX_SECONDS);
     const n = Math.max(1, Math.floor(dur * FPS));
     const c = frameCanvas(v), ctx = c.getContext("2d", { willReadFrequently: false });
-    const frames = []; let det = 0;
+    const frames = []; let det = 0, whole = 0, seen = 0;
     for (let i = 0; i < n; i++) {
       await seek(v, Math.min(i / FPS, Math.max(0, v.duration - 0.001)));
       ctx.drawImage(v, 0, 0, c.width, c.height);
       lastTs = Math.max(lastTs + 1, Math.round(performance.now()));          // timestamps must keep increasing
       const r = lm.detectForVideo(c, lastTs);
+      seen++;
       if (r.worldLandmarks && r.worldLandmarks.length) {
         const w = r.worldLandmarks[0];
         frames.push(MP_IDX.map((k) => [w[k].x, -w[k].y, -w[k].z]));
         det++;
+        if (wholeBody(r.landmarks && r.landmarks[0])) whole++;
       } else if (frames.length) {
         frames.push(frames[frames.length - 1]);
+      }
+      if (seen === CHECK_S * FPS && n > seen && whole / seen < EARLY_MIN) {
+        progress("");
+        return { pts: null, detectRate: det / seen, wholeBodyRate: whole / seen, durationS: seen / FPS, stoppedEarly: true };
       }
       if (i % 5 === 0) progress(`Finding the body: ${Math.round((100 * i) / n)}%`);
     }
     progress("");
     const dr = det / Math.max(frames.length, 1);
-    return { pts: frames.length > 10 ? frames : null, detectRate: dr, durationS: frames.length / FPS };
+    return { pts: frames.length > 10 ? frames : null, detectRate: dr, wholeBodyRate: whole / Math.max(seen, 1),
+             durationS: frames.length / FPS, stoppedEarly: false };
   } finally {
     URL.revokeObjectURL(v.src);
   }
@@ -115,8 +138,7 @@ export async function previewFrames(file, nFrames = 4, width = 240) {
         for (const [a, b] of BONES) { ctx.beginPath(); ctx.moveTo(...P[a]); ctx.lineTo(...P[b]); ctx.stroke(); }
         ctx.fillStyle = "#ef4444";
         for (const p of P) { ctx.beginPath(); ctx.arc(p[0], p[1], 3, 0, 2 * Math.PI); ctx.fill(); }
-        const inside = MP_IDX.every((i) => L[i].x >= 0 && L[i].x <= 1 && L[i].y >= 0 && L[i].y <= 1);
-        label = inside ? "body found" : "body partly outside";
+        label = wholeBody(L) ? "whole body found" : "body partly outside or hidden";
       }
       ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(x0, 0, width, 20);
       ctx.fillStyle = "#fde047"; ctx.font = "12px system-ui"; ctx.fillText(label, x0 + 6, 14);
