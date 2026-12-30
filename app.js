@@ -5,8 +5,11 @@ import * as Ch from "./charts.js";
 import { readNpy } from "./npy.js";
 import * as D from "./db.js";
 
-const APP_VERSION = "1.3";
-const CFG = { minDetect: 0.7, minSeconds: 2.0, windowS: 3.5, minWalks: 18, minPeople: 6 };
+const APP_VERSION = "1.4";
+// minDetect: share of frames (from the first detection on) with a person found, as in the Python pipeline.
+// The whole body (head to both feet) must be in the picture for at least minWholeSeconds and minWholeShare of
+// those frames: people may walk in and out of the picture, but a face-only or upper-body video is rejected.
+const CFG = { minDetect: 0.7, minWholeSeconds: 1.5, minWholeShare: 0.3, minSeconds: 2.0, windowS: 3.5, minWalks: 18, minPeople: 6 };
 const $ = (s) => document.querySelector(s);
 const stamp = () => { const d = new Date(), z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -41,23 +44,26 @@ async function loadClip(file) {
   try {
     if (/\.npy$/i.test(file.name)) {
       clip.seq = await readNpy(file);
-      clip.quality = { detectRate: 1, wholeBodyRate: 1, durationS: clip.seq.length / G.FPS };
+      clip.quality = { detectRate: 1, wholeBodyRate: 1, wholeBodySeconds: clip.seq.length / G.FPS, durationS: clip.seq.length / G.FPS };
     } else {
       const P = await getPose();
       const r = await P.videoToPose(file, status);
-      clip.quality = { detectRate: r.detectRate, wholeBodyRate: r.wholeBodyRate, durationS: r.durationS };
-      const advice = "Keep the whole body, head to feet, in the frame for the whole walk, film side on from 3 to 4 m away, in good light";
+      clip.quality = { detectRate: r.detectRate, wholeBodyRate: r.wholeBodyRate, wholeBodySeconds: r.wholeBodySeconds, durationS: r.durationS };
+      const advice = "Keep the whole body, head to feet, in the picture while the person walks, film side on from 3 to 4 m away, in good light";
       if (r.stoppedEarly) {
-        clip.problems.push(`stopped after ${r.durationS.toFixed(0)} s: the whole body (including both feet) was visible in only ${Math.round(100 * r.wholeBodyRate)}% of frames. ${advice}`);
+        clip.problems.push(`stopped after ${r.durationS.toFixed(0)} s: the whole body (including both feet) was in the picture in only ${Math.round(100 * r.wholeBodyRate)}% of frames. ${advice}`);
         return clip;
       }
       if (!r.pts) {
         clip.problems.push(`a person was found in fewer than 11 frames, so there is no walk to analyse. ${advice}`);
         return clip;
       }
-      if (r.detectRate < CFG.minDetect || r.wholeBodyRate < CFG.minDetect) {
-        const rate = Math.min(r.detectRate, r.wholeBodyRate);
-        clip.problems.push(`the whole body (including both feet) was visible in only ${Math.round(100 * rate)}% of frames (need ${100 * CFG.minDetect}%). ${advice}`);
+      if (r.detectRate < CFG.minDetect) {
+        clip.problems.push(`a person was found in only ${Math.round(100 * r.detectRate)}% of frames after first appearing (need ${100 * CFG.minDetect}%). ${advice}`);
+        return clip;
+      }
+      if (r.wholeBodySeconds < CFG.minWholeSeconds || r.wholeBodyRate < CFG.minWholeShare) {
+        clip.problems.push(`the whole body (including both feet) was in the picture for only ${r.wholeBodySeconds.toFixed(1)} s (${Math.round(100 * r.wholeBodyRate)}% of frames; need at least ${CFG.minWholeSeconds} s and ${100 * CFG.minWholeShare}%). ${advice}`);
         return clip;
       }
       const c = G.canonicalize(r.pts);
@@ -96,7 +102,7 @@ function clipList(listName, listEl, onChange) {
     listEl.innerHTML = items.map((it, i) => {
       const c = it.clip, cls = it.busy ? "busy" : !c ? "busy" : c.seq ? (c.warnings.length ? "warn" : "ok") : "bad";
       const msg = it.busy ? "processing... keep the app open" : !c ? "waiting..." : c.seq
-        ? `${c.quality.durationS.toFixed(1)} s, whole body visible in ${Math.round(100 * (c.quality.wholeBodyRate ?? c.quality.detectRate))}% of frames${c.warnings.length ? ". " + c.warnings.join(". ") : ""}`
+        ? `${c.quality.durationS.toFixed(1)} s, person found in ${Math.round(100 * c.quality.detectRate)}% of frames, whole body in ${Math.round(100 * (c.quality.wholeBodyRate ?? 1))}%${c.warnings.length ? ". " + c.warnings.join(". ") : ""}`
         : c.problems.join(". ") + ". Skipped.";
       return `<li><span class="dot ${cls}"></span><span class="name">${esc(it.name)}<span class="msg">${esc(msg)}</span></span><button class="x" data-i="${i}" aria-label="remove">&times;</button></li>`;
     }).join("");
@@ -162,7 +168,8 @@ async function checkClip(file) {
   else {
     const q = clip.quality;
     html += `<h3>${clip.warnings.length ? "Usable, with warnings" : "Usable"}</h3><ul>
-      <li>whole body visible in <b>${Math.round(100 * (q.wholeBodyRate ?? q.detectRate))}%</b> of frames (need 70% or more)</li>
+      <li>person found in <b>${Math.round(100 * q.detectRate)}%</b> of frames (need ${100 * CFG.minDetect}% or more)</li>
+      <li>whole body (head to both feet) in the picture for <b>${(q.wholeBodySeconds ?? q.durationS).toFixed(1)} s</b>, <b>${Math.round(100 * (q.wholeBodyRate ?? 1))}%</b> of frames (need ${CFG.minWholeSeconds} s and ${100 * CFG.minWholeShare}%)</li>
       <li><b>${q.durationS.toFixed(1)} s</b> of walking</li><li><b>${q.nStrides}</b> strides detected</li>
       ${q.legLength ? `<li>estimated leg length <b>${q.legLength.toFixed(2)} m</b></li>` : ""}
       ${clip.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`;

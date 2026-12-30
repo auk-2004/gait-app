@@ -1,6 +1,6 @@
 // Offline support: keeps the app, the model and the pose files on the phone after the first visit.
 // After changing any file of the app, raise VERSION so phones download the new files.
-const VERSION = "gaitcheck-v1.3";
+const VERSION = "gaitcheck-v1.4";
 // all files sit next to index.html (flat layout)
 const CORE = ["./", "index.html", "app.css", "app.js", "gait.js", "store.js", "charts.js", "npy.js", "pose.js", "db.js",
   "model.json", "reference_default.json", "manifest.webmanifest", "icon-192.png", "icon-512.png",

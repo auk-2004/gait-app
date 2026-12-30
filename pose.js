@@ -69,11 +69,13 @@ export function wholeBody(L) {
   return inside && vis >= MIN_LEG_VISIBILITY;
 }
 
-// Early stop: after CHECK_S seconds, give up if the whole body was seen in less than EARLY_MIN of the frames,
-// instead of processing the rest of a clip that cannot be used.
-const CHECK_S = 3, EARLY_MIN = 0.3;
+// Early stop: CHECK_S seconds after the person first appears, give up if the whole body was seen in less than
+// EARLY_MIN of those frames (for example a face-only video), instead of processing the rest of the clip.
+// Frames before the person appears are not counted, because people often walk into the picture.
+const CHECK_S = 4, EARLY_MIN = 0.1;
 
-// Returns {pts (T x 12 x 3 metres) or null, detectRate, wholeBodyRate, durationS, stoppedEarly}
+// Returns {pts (T x 12 x 3 metres) or null, detectRate, wholeBodyRate, wholeBodySeconds, durationS, stoppedEarly}
+// detectRate and wholeBodyRate are counted from the first detection on, like the Python pipeline.
 export async function videoToPose(file, progress = () => {}) {
   const lm = await getLandmarker(progress);
   const v = await loadVideo(file);
@@ -81,13 +83,12 @@ export async function videoToPose(file, progress = () => {}) {
     const dur = Math.min(await duration(v), MAX_SECONDS);
     const n = Math.max(1, Math.floor(dur * FPS));
     const c = frameCanvas(v), ctx = c.getContext("2d", { willReadFrequently: false });
-    const frames = []; let det = 0, whole = 0, seen = 0;
+    const frames = []; let det = 0, whole = 0;
     for (let i = 0; i < n; i++) {
       await seek(v, Math.min(i / FPS, Math.max(0, v.duration - 0.001)));
       ctx.drawImage(v, 0, 0, c.width, c.height);
       lastTs = Math.max(lastTs + 1, Math.round(performance.now()));          // timestamps must keep increasing
       const r = lm.detectForVideo(c, lastTs);
-      seen++;
       if (r.worldLandmarks && r.worldLandmarks.length) {
         const w = r.worldLandmarks[0];
         frames.push(MP_IDX.map((k) => [w[k].x, -w[k].y, -w[k].z]));
@@ -96,15 +97,16 @@ export async function videoToPose(file, progress = () => {}) {
       } else if (frames.length) {
         frames.push(frames[frames.length - 1]);
       }
-      if (seen === CHECK_S * FPS && n > seen && whole / seen < EARLY_MIN) {
+      if (frames.length === CHECK_S * FPS && n > i + 1 && whole / frames.length < EARLY_MIN) {
         progress("");
-        return { pts: null, detectRate: det / seen, wholeBodyRate: whole / seen, durationS: seen / FPS, stoppedEarly: true };
+        return { pts: null, detectRate: det / frames.length, wholeBodyRate: whole / frames.length, wholeBodySeconds: whole / FPS,
+                 durationS: frames.length / FPS, stoppedEarly: true };
       }
       if (i % 5 === 0) progress(`Finding the body: ${Math.round((100 * i) / n)}%`);
     }
     progress("");
-    const dr = det / Math.max(frames.length, 1);
-    return { pts: frames.length > 10 ? frames : null, detectRate: dr, wholeBodyRate: whole / Math.max(seen, 1),
+    const m = Math.max(frames.length, 1);
+    return { pts: frames.length > 10 ? frames : null, detectRate: det / m, wholeBodyRate: whole / m, wholeBodySeconds: whole / FPS,
              durationS: frames.length / FPS, stoppedEarly: false };
   } finally {
     URL.revokeObjectURL(v.src);
