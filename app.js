@@ -5,7 +5,7 @@ import * as Ch from "./charts.js";
 import { readNpy } from "./npy.js";
 import * as D from "./db.js";
 
-const APP_VERSION = "1.4";
+const APP_VERSION = "1.5";
 // minDetect: share of frames (from the first detection on) with a person found, as in the Python pipeline.
 // The whole body (head to both feet) must be in the picture for at least minWholeSeconds and minWholeShare of
 // those frames: people may walk in and out of the picture, but a face-only or upper-body video is rejected.
@@ -354,7 +354,7 @@ for (const id of [...FORM, "scr-ref"]) { $("#" + id).addEventListener("change", 
     await calList.restore(); await scrList.restore();        // clips added before the app was closed or reloaded
   } catch (e) { status("Could not load the model files: " + e.message); }
   document.querySelector(".brand p").textContent = `Research prototype · runs on this phone · v${APP_VERSION}`;
-  if ("serviceWorker" in navigator && location.protocol === "https:") {
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
     // when a new version has been published, reload once so the new files are used straight away
     let reloaded = false;
     const hadController = !!navigator.serviceWorker.controller;
